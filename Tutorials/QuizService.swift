@@ -6,6 +6,7 @@ enum QuizServiceError: LocalizedError {
     case invalidURL
     case badStatus(Int)
     case rateLimited
+    case notEnoughQuestions
     case apiError(Int)
     case noQuestions
 
@@ -17,6 +18,8 @@ enum QuizServiceError: LocalizedError {
             return "The quiz server returned an error (code \(code))."
         case .rateLimited:
             return "Too many requests. Wait a few seconds and try again."
+        case .notEnoughQuestions:
+            return "Not enough questions for that category and difficulty. Try different settings."
         case .apiError(let code):
             return "The quiz server could not provide questions (code \(code))."
         case .noQuestions:
@@ -27,8 +30,26 @@ enum QuizServiceError: LocalizedError {
 
 // Talks to Open Trivia DB. Views never see URLs: they only call this service.
 struct QuizService {
-    func fetchQuestions(amount: Int = 10) async throws -> [Question] {
-        guard let url = URL(string: "https://opentdb.com/api.php?amount=\(amount)&type=multiple") else {
+    func fetchQuestions(amount: Int = 10,
+                        category: QuizCategory = .any,
+                        difficulty: QuizDifficulty = .any) async throws -> [Question] {
+
+        // Build the URL with only the options the player chose
+        var items = [
+            URLQueryItem(name: "amount", value: "\(amount)"),
+            URLQueryItem(name: "type", value: "multiple")
+        ]
+        if category.id != 0 {
+            items.append(URLQueryItem(name: "category", value: "\(category.id)"))
+        }
+        if let level = difficulty.apiValue {
+            items.append(URLQueryItem(name: "difficulty", value: level))
+        }
+
+        var components = URLComponents(string: "https://opentdb.com/api.php")
+        components?.queryItems = items
+
+        guard let url = components?.url else {
             throw QuizServiceError.invalidURL
         }
 
@@ -46,9 +67,10 @@ struct QuizService {
 
         let decoded = try JSONDecoder().decode(TriviaResponse.self, from: data)
 
-        // response_code 0 = success, 5 = rate limited, anything else = problem
+        // response_code: 0 = success, 1 = not enough questions, 5 = rate limited
         switch decoded.responseCode {
         case 0:  break
+        case 1:  throw QuizServiceError.notEnoughQuestions
         case 5:  throw QuizServiceError.rateLimited
         default: throw QuizServiceError.apiError(decoded.responseCode)
         }
@@ -57,7 +79,7 @@ struct QuizService {
             throw QuizServiceError.noQuestions
         }
 
-        // Stretch goal: turn &quot; &#039; &amp; etc. into readable text
+        // Turn &quot; &#039; &amp; etc. into readable text
         return decoded.results.map { $0.decodingEntities() }
     }
 }

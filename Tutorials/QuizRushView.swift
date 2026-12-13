@@ -4,6 +4,18 @@ struct QuizRushView: View {
     // The view owns its ViewModel and keeps it alive for as long as the view exists
     @StateObject private var viewModel = QuizViewModel()
 
+    // Stretch goal: the player's choices, remembered between launches
+    @AppStorage("quizCategoryID") private var categoryID = 0
+    @AppStorage("quizDifficulty") private var difficultyRaw = QuizDifficulty.any.rawValue
+
+    private var selectedCategory: QuizCategory {
+        QuizCategory.all.first { $0.id == categoryID } ?? .any
+    }
+
+    private var selectedDifficulty: QuizDifficulty {
+        QuizDifficulty(rawValue: difficultyRaw) ?? .any
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             Text("Quiz Rush")
@@ -12,6 +24,8 @@ struct QuizRushView: View {
 
             // One case per state: this enum + switch is how async UI is handled properly
             switch viewModel.state {
+            case .setup:
+                setupView
             case .loading:
                 loadingView
             case .failed(let message):
@@ -23,13 +37,79 @@ struct QuizRushView: View {
             }
         }
         .padding()
-        // Runs when the view appears and is cancelled automatically when it disappears
-        .task {
-            await viewModel.load()
-        }
+        // Stops the timer and any fetch in progress when the player leaves
         .onDisappear {
             viewModel.stopActivity()
         }
+    }
+
+    // MARK: - Setup state (category + difficulty)
+    private var setupView: some View {
+        VStack(spacing: 24) {
+            Spacer()
+
+            Image(systemName: "questionmark.circle.fill")
+                .font(.system(size: 60))
+                .foregroundColor(.orange)
+
+            Text("Choose your round")
+                .font(.title2)
+                .fontWeight(.bold)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("CATEGORY")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Picker("Category", selection: $categoryID) {
+                    ForEach(QuizCategory.all) { category in
+                        Text(category.name).tag(category.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.gray.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("DIFFICULTY")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Picker("Difficulty", selection: $difficultyRaw) {
+                    ForEach(QuizDifficulty.allCases) { level in
+                        Text(level.title).tag(level.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Button {
+                viewModel.start(category: selectedCategory, difficulty: selectedDifficulty)
+            } label: {
+                Text("Start Round")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Color.orange)
+                    .clipShape(Capsule())
+            }
+
+            Text("10 questions · 10 seconds each")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Loading state
@@ -58,7 +138,7 @@ struct QuizRushView: View {
                 .multilineTextAlignment(.center)
 
             Button {
-                Task { await viewModel.load() }
+                viewModel.reload()
             } label: {
                 Text("Retry")
                     .font(.headline)
@@ -84,6 +164,12 @@ struct QuizRushView: View {
                         )
                 }
             }
+
+            Button("Change category or difficulty") {
+                viewModel.showSettings()
+            }
+            .font(.subheadline)
+            .foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -113,7 +199,7 @@ struct QuizRushView: View {
                          total: Double(max(viewModel.questions.count, 1)))
                 .tint(.orange)
 
-            // Stretch goal: per-question countdown bar
+            // Per-question countdown bar
             VStack(spacing: 4) {
                 HStack {
                     Text("TIME LEFT")
@@ -130,9 +216,11 @@ struct QuizRushView: View {
             }
 
             if let question = viewModel.currentQuestion {
-                Text(question.category.uppercased())
+                // Category and difficulty of this question
+                Text("\(question.category.uppercased()) · \(question.difficulty.uppercased())")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
 
                 Text(question.question)
                     .font(.title3)
@@ -140,7 +228,7 @@ struct QuizRushView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
 
-                // Stretch goal: speed bonus / time-up message (fixed height so nothing jumps)
+                // Speed bonus / time-up message (fixed height so nothing jumps)
                 Text(feedbackText)
                     .font(.subheadline)
                     .fontWeight(.semibold)
@@ -159,7 +247,7 @@ struct QuizRushView: View {
         }
     }
 
-    // Stretch goal: timer bar turns green, then amber, then red
+    // Timer bar turns green, then amber, then red
     private var timerColor: Color {
         if viewModel.timeRemaining > 6 {
             return .green
@@ -240,7 +328,7 @@ struct QuizRushView: View {
                 .foregroundColor(.secondary)
 
             Button {
-                Task { await viewModel.load() }
+                viewModel.reload()
             } label: {
                 Text("Play Again")
                     .font(.title2)
@@ -251,6 +339,12 @@ struct QuizRushView: View {
                     .background(Color.orange)
                     .clipShape(Capsule())
             }
+
+            Button("Change category or difficulty") {
+                viewModel.showSettings()
+            }
+            .font(.subheadline)
+            .foregroundColor(.secondary)
 
             Spacer()
         }
