@@ -1,11 +1,15 @@
 import SwiftUI
 public import Combine
 
+enum GamePhase {
+    case idle, playing, over
+}
+
 struct ContentView: View {
     @State private var score = 0
     @State private var timeRemaining = 10
-
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var phase: GamePhase = .idle
+    @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 30) {
@@ -13,22 +17,37 @@ struct ContentView: View {
                 .font(.title)
                 .fontWeight(.bold)
 
-            // Score label
+            switch phase {
+            case .idle, .playing:
+                gameView
+            case .over:
+                gameOverView
+            }
+        }
+        .padding()
+        .onReceive(timer) { _ in
+            guard phase == .playing else { return }
+            if timeRemaining > 1 {
+                timeRemaining -= 1
+            } else {
+                timeRemaining = 0
+                phase = .over
+            }
+        }
+    }
+
+    // MARK: - Game screen (idle + playing)
+    private var gameView: some View {
+        VStack(spacing: 30) {
             Text("\(score)")
                 .font(.system(size: 80, weight: .heavy))
 
-            // Timer label
-            Text("Time: \(timeRemaining)")
+            Text(phase == .idle ? "Tap to start" : "Time: \(timeRemaining)")
                 .font(.title2)
 
             Spacer()
 
-            // Big circular TAP button
-            Button(action: {
-                if timeRemaining > 0 {
-                    score += 1
-                }
-            }) {
+            Button(action: handleTap) {
                 Text("TAP")
                     .font(.title)
                     .fontWeight(.bold)
@@ -40,12 +59,55 @@ struct ContentView: View {
 
             Spacer()
         }
-        .padding()
-        .onReceive(timer) { _ in
-            if timeRemaining > 0 {
-                timeRemaining -= 1
+    }
+
+    // MARK: - Game over screen
+    private var gameOverView: some View {
+        VStack(spacing: 30) {
+            Spacer()
+
+            Text("Game Over")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+
+            Text("Score: \(score)")
+                .font(.system(size: 50, weight: .heavy))
+
+            Button(action: playAgain) {
+                Text("Play Again")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 16)
+                    .background(Color.green)
+                    .clipShape(Capsule())
             }
+
+            Spacer()
         }
+    }
+
+    // MARK: - Game logic
+    private func handleTap() {
+        if phase == .idle {
+            startGame()
+        }
+        if phase == .playing {
+            score += 1
+        }
+    }
+
+    private func startGame() {
+        phase = .playing
+        // Fresh timer so the first full second starts from the first tap
+        timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    }
+
+    private func playAgain() {
+        score = 0
+        timeRemaining = 10
+        phase = .idle
     }
 }
 
