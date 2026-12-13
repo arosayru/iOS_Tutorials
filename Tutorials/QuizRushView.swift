@@ -28,7 +28,7 @@ struct QuizRushView: View {
             await viewModel.load()
         }
         .onDisappear {
-            viewModel.cancelPendingAdvance()
+            viewModel.stopActivity()
         }
     }
 
@@ -68,13 +68,37 @@ struct QuizRushView: View {
                     .background(Color.orange)
                     .clipShape(Capsule())
             }
+
+            // Only shown when a previous fetch was saved
+            if viewModel.hasCachedQuestions {
+                Button {
+                    viewModel.playWithCachedQuestions()
+                } label: {
+                    Text("Play with saved questions")
+                        .font(.headline)
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 14)
+                        .overlay(
+                            Capsule().stroke(Color.orange, lineWidth: 2)
+                        )
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Loaded state
     private var loadedView: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
+            // Shown only while playing with saved questions
+            if viewModel.isUsingCache {
+                Label("Playing saved questions", systemImage: "externaldrive.fill")
+                    .font(.footnote)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.orange)
+            }
+
             // Question number / score / streak
             HStack {
                 statView(title: "QUESTION",
@@ -89,6 +113,22 @@ struct QuizRushView: View {
                          total: Double(max(viewModel.questions.count, 1)))
                 .tint(.orange)
 
+            // Stretch goal: per-question countdown bar
+            VStack(spacing: 4) {
+                HStack {
+                    Text("TIME LEFT")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(Int(ceil(viewModel.timeRemaining)))s")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(timerColor)
+                }
+                ProgressView(value: viewModel.timeRemaining, total: viewModel.questionTime)
+                    .tint(timerColor)
+            }
+
             if let question = viewModel.currentQuestion {
                 Text(question.category.uppercased())
                     .font(.caption)
@@ -100,6 +140,13 @@ struct QuizRushView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
 
+                // Stretch goal: speed bonus / time-up message (fixed height so nothing jumps)
+                Text(feedbackText)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(viewModel.didTimeOut ? .red : .green)
+                    .frame(height: 20)
+
                 // 4 shuffled answer buttons
                 VStack(spacing: 12) {
                     ForEach(viewModel.answers, id: \.self) { answer in
@@ -110,6 +157,27 @@ struct QuizRushView: View {
 
             Spacer()
         }
+    }
+
+    // Stretch goal: timer bar turns green, then amber, then red
+    private var timerColor: Color {
+        if viewModel.timeRemaining > 6 {
+            return .green
+        } else if viewModel.timeRemaining > 3 {
+            return Color(red: 1.0, green: 0.75, blue: 0.0)   // amber
+        } else {
+            return .red
+        }
+    }
+
+    private var feedbackText: String {
+        if viewModel.didTimeOut {
+            return "Time's up!"
+        }
+        if viewModel.selectedAnswer != nil && viewModel.lastSpeedBonus > 0 {
+            return "Speed bonus +\(viewModel.lastSpeedBonus)"
+        }
+        return ""
     }
 
     // One answer button with green / red feedback and a shake on a wrong pick

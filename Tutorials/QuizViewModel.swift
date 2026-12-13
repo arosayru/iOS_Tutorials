@@ -16,9 +16,13 @@ final class QuizViewModel: ObservableObject {
     // MARK: - Scoring rules
     private let basePoints = 10
     private let streakBonus = 5        // extra points per consecutive correct answer after the first
-    private let maxBonusSteps = 5      // caps the bonus at +25
+    private let maxBonusSteps = 5      // caps the streak bonus at +25
+    private let maxSpeedBonus = 5      // Stretch goal: bonus for answering quickly
     private let wrongPenalty = 5
     private let feedbackDelay: UInt64 = 1_100_000_000   // 1.1 seconds, in nanoseconds
+
+    // Stretch goal: seconds allowed per question (the view reads this for its bar)
+    let questionTime: Double = 10
 
     // MARK: - Published state (the view redraws when these change)
     @Published var state: QuizViewState = .loading
@@ -30,16 +34,28 @@ final class QuizViewModel: ObservableObject {
     @Published var correctCount = 0
     // The 4 answers for the current question, shuffled once
     @Published var answers: [String] = []
-    // The answer the player tapped (nil = not answered yet)
+    // The answer the player tapped (nil = not answered yet, "" = time ran out)
     @Published var selectedAnswer: String?
     // Goes up by 1 on every wrong answer; the view uses it to trigger the shake
     @Published var shakeTrigger = 0
+    // Saved questions available after a failed fetch
+    @Published var hasCachedQuestions = false
+    // True while playing with saved questions
+    @Published var isUsingCache = false
+    // Stretch goal: per-question timer
+    @Published var timeRemaining: Double = 10
+    @Published var didTimeOut = false
+    @Published var lastSpeedBonus = 0
 
     private let service: QuizService
+    private let cache: QuestionCache
     private var advanceTask: Task<Void, Never>?
+    private var timerTask: Task<Void, Never>?
+    private var questionDeadline = Date()
 
-    init(service: QuizService = QuizService()) {
+    init(service: QuizService = QuizService(), cache: QuestionCache = QuestionCache()) {
         self.service = service
+        self.cache = cache
     }
 
     // The question currently on screen (nil if there are none)
@@ -53,16 +69,34 @@ final class QuizViewModel: ObservableObject {
     func load() async {
         state = .loading
         resetRound()
+        isUsingCache = false
 
         do {
-            questions = try await service.fetchQuestions(amount: 10)
+            let fetched = try await service.fetchQuestions(amount: 10)
+            questions = fetched
+            cache.save(fetched)        // remember this batch
             prepareAnswers()
             state = .loaded
+            startTimer()
         } catch {
             // The view going away cancels the task: that isn't a real error
             if Task.isCancelled { return }
+            hasCachedQuestions = cache.hasQuestions
             state = .failed(error.localizedDescription)
         }
+    }
+
+    // Play with the last saved questions instead of the network
+    func playWithCachedQuestions() {
+        let saved = cache.load()
+        guard !saved.isEmpty else { return }
+
+        resetRound()
+        questions = saved.shuffled()
+        isUsingCache = true
+        prepareAnswers()
+        state = .loaded
+        startTimer()
     }
 
     // MARK: - Answering
@@ -72,15 +106,20 @@ final class QuizViewModel: ObservableObject {
               selectedAnswer == nil,
               let question = currentQuestion else { return }
 
+        // Freeze the clock and note how much time was left
+        timeRemaining = max(0, questionDeadline.timeIntervalSinceNow)
+        stopTimer()
         selectedAnswer = choice
 
         if choice == question.correctAnswer {
-            // Correct: base points + bonus for consecutive correct answers
+            // Correct: base points + streak bonus + speed bonus
             streak += 1
             correctCount += 1
             bestStreak = max(bestStreak, streak)
             let bonusSteps = min(streak - 1, maxBonusSteps)
-            score += basePoints + bonusSteps * streakBonus
+            let speed = speedBonus()
+            lastSpeedBonus = speed
+            score += basePoints + bonusSteps * streakBonus + speed
         } else {
             // Wrong: small penalty, streak resets, view shakes the button
             streak = 0
@@ -88,7 +127,16 @@ final class QuizViewModel: ObservableObject {
             shakeTrigger += 1
         }
 
-        // Advance after a short delay so the feedback stays visible
+        scheduleAdvance()
+    }
+
+    // Stretch goal: bonus is +5 for a near-instant answer, fading to 0 as time runs out
+    private func speedBonus() -> Int {
+        min(maxSpeedBonus, Int(ceil(timeRemaining)) / 2)
+    }
+
+    // Advance after a short delay so the feedback stays visible
+    private func scheduleAdvance() {
         advanceTask?.cancel()
         advanceTask = Task { [weak self] in
             guard let delay = self?.feedbackDelay else { return }
@@ -101,19 +149,63 @@ final class QuizViewModel: ObservableObject {
     // Move to the next question, or finish the round
     private func advance() {
         selectedAnswer = nil
+        didTimeOut = false
+        lastSpeedBonus = 0
 
         if currentIndex + 1 < questions.count {
             currentIndex += 1
             prepareAnswers()
+            startTimer()
         } else {
             state = .finished
         }
     }
 
-    // Stops a pending "go to next question" when the player leaves the screen
-    func cancelPendingAdvance() {
+    // MARK: - Question timer (stretch goal)
+    // Counts down from questionTime using a deadline, so it stays accurate
+    private func startTimer() {
+        timerTask?.cancel()
+        timeRemaining = questionTime
+        questionDeadline = Date().addingTimeInterval(questionTime)
+
+        timerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)   // 0.1 seconds
+                guard !Task.isCancelled, let self else { return }
+                self.tick()
+            }
+        }
+    }
+
+    private func stopTimer() {
+        timerTask?.cancel()
+        timerTask = nil
+    }
+
+    private func tick() {
+        guard case .loaded = state, selectedAnswer == nil else { return }
+
+        timeRemaining = max(0, questionDeadline.timeIntervalSinceNow)
+        if timeRemaining <= 0 {
+            timeUp()
+        }
+    }
+
+    // Time ran out: counts as a wrong answer. The correct answer is revealed.
+    private func timeUp() {
+        stopTimer()
+        didTimeOut = true
+        selectedAnswer = ""   // matches no answer button, so only the correct one turns green
+        streak = 0
+        score = max(0, score - wrongPenalty)
+        scheduleAdvance()
+    }
+
+    // Stops the pending "next question" and the timer when the player leaves the screen
+    func stopActivity() {
         advanceTask?.cancel()
         advanceTask = nil
+        stopTimer()
     }
 
     // MARK: - Helpers
@@ -128,7 +220,7 @@ final class QuizViewModel: ObservableObject {
 
     // Start a round from zero
     private func resetRound() {
-        cancelPendingAdvance()
+        stopActivity()
         questions = []
         currentIndex = 0
         score = 0
@@ -137,5 +229,8 @@ final class QuizViewModel: ObservableObject {
         correctCount = 0
         answers = []
         selectedAnswer = nil
+        didTimeOut = false
+        lastSpeedBonus = 0
+        timeRemaining = questionTime
     }
 }
