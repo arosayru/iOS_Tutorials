@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var timeRemaining = 10
     @State private var phase: GamePhase = .idle
     @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @AppStorage("highScore") private var highScore = 0
 
     var body: some View {
         VStack(spacing: 30) {
@@ -31,7 +32,7 @@ struct ContentView: View {
                 timeRemaining -= 1
             } else {
                 timeRemaining = 0
-                phase = .over
+                endGame()
             }
         }
     }
@@ -73,6 +74,10 @@ struct ContentView: View {
             Text("Score: \(score)")
                 .font(.system(size: 50, weight: .heavy))
 
+            Text("Best: \(highScore)")
+                .font(.title2)
+                .foregroundColor(.secondary)
+
             Button(action: playAgain) {
                 Text("Play Again")
                     .font(.title2)
@@ -102,6 +107,13 @@ struct ContentView: View {
         phase = .playing
         // Fresh timer so the first full second starts from the first tap
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    }
+
+    private func endGame() {
+        if score > highScore {
+            highScore = score
+        }
+        phase = .over
     }
 
     private func playAgain() {
