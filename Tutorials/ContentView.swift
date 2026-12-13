@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ContentView: View {
+    @State private var score = 0
+
     var body: some View {
         VStack(spacing: 30) {
             Text("Tap Frenzy")
@@ -8,7 +10,7 @@ struct ContentView: View {
                 .fontWeight(.bold)
 
             // Score label
-            Text("0")
+            Text("\(score)")
                 .font(.system(size: 80, weight: .heavy))
 
             // Timer label
@@ -19,7 +21,7 @@ struct ContentView: View {
 
             // Big circular TAP button
             Button(action: {
-                // Tap logic comes in Step 3
+                score += 1
             }) {
                 Text("TAP")
                     .font(.title)
