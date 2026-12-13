@@ -6,24 +6,24 @@ enum GamePhase {
 }
 
 struct ContentView: View {
-    // Constants
+    // MARK: - Constants
     private let initialButtonSize: CGFloat = 200
     private let minButtonSize: CGFloat = 80
     private let shrinkStep: CGFloat = 8
-    private let trapChance = 0.35
-    private let trapDuration = 0.5
-    private let comboWindow = 0.3
+    private let trapChance = 0.35        // chance per second that a trap appears
+    private let trapDuration = 0.5       // seconds the button stays red
+    private let comboWindow = 0.3        // max seconds between taps to keep a combo
     private let maxCombo = 3
-    private let maxOffsetX: CGFloat = 70
-    private let maxOffsetY: CGFloat = 50
-    private let bonusChance = 0.3
+    private let maxOffsetX: CGFloat = 70 // how far the button can move sideways
+    private let maxOffsetY: CGFloat = 50 // how far the button can move up/down
+    private let bonusChance = 0.3        // chance per second that a bonus appears
     private let bonusPoints = 5
     private let roundOptions = [5, 10, 20]
 
-    // haptic feedback generator
+    // Haptic feedback generator
     private let haptic = UIImpactFeedbackGenerator(style: .medium)
 
-    // State
+    // MARK: - State
     @State private var score = 0
     @State private var roundLength = 10
     @State private var timeRemaining = 10
@@ -40,24 +40,26 @@ struct ContentView: View {
     @State private var scoreScale: CGFloat = 1.0
     @AppStorage("highScore") private var highScore = 0
 
-    // timer colour shift (green -> amber -> red),
-    // based on the fraction of the round left so it works for 5s, 10s and 20s
+    // Timer colour shift (green -> amber -> red), based on the fraction of the round left
     private var timerColor: Color {
         let fraction = Double(timeRemaining) / Double(roundLength)
         if fraction > 0.6 {
-            return .green
+            return Theme.neonGreen
         } else if fraction > 0.3 {
-            return Color(red: 1.0, green: 0.75, blue: 0.0) // amber
+            return Color(red: 1.0, green: 0.75, blue: 0.0)   // amber
         } else {
-            return .red
+            return Theme.neonRed
         }
     }
 
+    // The big button turns red during a trap
+    private var tapColor: Color {
+        isTrap ? Theme.neonRed : Theme.neonGreen
+    }
+
     var body: some View {
-        VStack(spacing: 30) {
-            Text("Tap Frenzy")
-                .font(.title)
-                .fontWeight(.bold)
+        VStack(spacing: 12) {
+            titleBlock
 
             switch phase {
             case .idle, .playing:
@@ -66,20 +68,27 @@ struct ContentView: View {
                 gameOverView
             }
         }
-        .padding()
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            // gold "+5" bonus button somewhere on the screen
+            // Gold "+5" bonus button somewhere on the screen
             GeometryReader { geo in
                 if showBonus {
                     Button(action: tapBonus) {
                         Text("+\(bonusPoints)")
-                            .font(.title2)
-                            .fontWeight(.heavy)
+                            .font(.system(size: 22, weight: .heavy))
                             .foregroundColor(.black)
                             .frame(width: 70, height: 70)
-                            .background(Color(red: 1.0, green: 0.84, blue: 0.0))
-                            .clipShape(Circle())
+                            .background(
+                                Circle().fill(RadialGradient(colors: [.white, Theme.gold],
+                                                             center: .center,
+                                                             startRadius: 2, endRadius: 40))
+                            )
+                            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+                            .shadow(color: Theme.gold.opacity(0.9), radius: 14)
                     }
+                    .buttonStyle(.plain)
                     .position(
                         x: geo.size.width * bonusPosition.x,
                         y: geo.size.height * bonusPosition.y
@@ -101,129 +110,249 @@ struct ContentView: View {
                 endGame()
             }
         }
-        // keep the timer in sync with the picker while idle
+        // Keep the timer in sync with the picker while idle
         .onChange(of: roundLength) { _, newValue in
             if phase == .idle {
                 timeRemaining = newValue
             }
         }
+        .neonScreen(accent: Theme.neonGreen)
     }
 
-    // Game screen (idle + playing)
-    private var gameView: some View {
-        VStack(spacing: 30) {
-            // Score with combo multiplier next to it.
-            // The hidden placeholder on the left keeps the score centred.
-            HStack(spacing: 12) {
-                Text("x\(maxCombo)!")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .hidden()
+    // MARK: - Title
+    private var titleBlock: some View {
+        VStack(spacing: 4) {
+            NeonTitle(text: "TAP FRENZY", colors: [.white, Theme.neonGreen], size: 38)
+            NeonTag(text: "Fast Clicker", color: Theme.neonGreen)
+        }
+        .frame(height: 64)
+        .padding(.horizontal, 50)
+    }
 
-                // score bounces and its digits roll on each change
+    // MARK: - Game screen (idle + playing)
+    private var gameView: some View {
+        VStack(spacing: 12) {
+            scoreRing
+            statusBanner
+            roundPicker
+
+            Spacer(minLength: 0)
+
+            tapArea
+
+            Text("TAP HERE TO START")
+                .font(.system(size: 13, weight: .semibold))
+                .tracking(2)
+                .foregroundColor(Theme.neonGreen.opacity(0.8))
+                .opacity(phase == .idle ? 1 : 0)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    // Score in the middle; the ring around it shows the time left
+    private var scoreRing: some View {
+        ZStack {
+            Circle()
+                .stroke(Theme.neonGreen.opacity(0.15), lineWidth: 8)
+
+            Circle()
+                .trim(from: 0, to: CGFloat(timeRemaining) / CGFloat(max(roundLength, 1)))
+                .stroke(timerColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: timerColor.opacity(0.7), radius: 8)
+                .animation(.linear(duration: 1), value: timeRemaining)
+
+            VStack(spacing: 2) {
                 Text("\(score)")
-                    .font(.system(size: 80, weight: .heavy))
+                    .font(.system(size: 62, weight: .heavy, design: .rounded))
+                    .foregroundColor(Theme.neonGreen)
+                    .shadow(color: Theme.neonGreen.opacity(0.8), radius: 10)
                     .contentTransition(.numericText())
                     .scaleEffect(scoreScale)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
 
-                Text("x\(combo)!")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundColor(.orange)
-                    .opacity(combo > 1 ? 1 : 0)
+                Text("CURRENT SCORE")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.5)
+                    .foregroundColor(.white.opacity(0.6))
             }
-
-            // timer text changes colour as time runs out
-            Text(phase == .idle ? "Tap to start (avoid red!)" : "Time: \(timeRemaining)")
-                .font(.title2)
-                .fontWeight(.semibold)
-                .foregroundColor(phase == .idle ? .primary : timerColor)
-                .animation(.easeInOut(duration: 0.3), value: timeRemaining)
-
-            // round length picker (only usable before the game starts).
-            // Kept in the layout but hidden while playing so nothing jumps around.
-            Picker("Round length", selection: $roundLength) {
-                ForEach(roundOptions, id: \.self) { seconds in
-                    Text("\(seconds)s").tag(seconds)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 240)
-            .opacity(phase == .idle ? 1 : 0)
-            .disabled(phase != .idle)
-
-            Spacer()
-
-            // Fixed-size play area so the button has room to move
-            // without pushing the rest of the layout around.
-            ZStack {
-                Button(action: handleTap) {
-                    Text("TAP")
-                        .font(.title)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .frame(width: buttonSize, height: buttonSize)
-                        .background(isTrap ? Color.red : Color.green)
-                        .clipShape(Circle())
-                }
-                .offset(x: buttonOffset.width, y: buttonOffset.height)
-                .animation(.easeOut(duration: 0.1), value: buttonSize)
-                .animation(.easeInOut(duration: 0.15), value: isTrap)
-                .animation(.easeInOut(duration: 0.3), value: buttonOffset)
-            }
-            .frame(height: initialButtonSize + maxOffsetY * 2)
-
-            Spacer()
+            .padding(.horizontal, 24)
+        }
+        .frame(width: 150, height: 150)
+        .overlay(alignment: .topTrailing) {
+            // Combo multiplier
+            Text("x\(combo)!")
+                .font(.system(size: 22, weight: .heavy))
+                .foregroundColor(.orange)
+                .shadow(color: .orange.opacity(0.8), radius: 6)
+                .opacity(combo > 1 ? 1 : 0)
+                .offset(x: 26, y: -4)
         }
     }
 
-    // Game over screen
+    // "TAP TO START (AVOID RED!)" before the game, the countdown while playing
+    private var statusBanner: some View {
+        let color: Color = phase == .idle ? Theme.neonRed : timerColor
+
+        return VStack(spacing: 4) {
+            if phase == .idle {
+                Text("TAP TO START")
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundColor(.white)
+
+                Label("(AVOID RED!)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.neonRed)
+            } else {
+                Text("TIME: \(timeRemaining)")
+                    .font(.system(size: 28, weight: .heavy))
+                    .foregroundColor(timerColor)
+
+                Text("AVOID RED!")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.5)
+                    .foregroundColor(Theme.neonRed.opacity(0.9))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 60)
+        .neonPanel(color, cut: 12, fill: 0.2)
+        .animation(.easeInOut(duration: 0.3), value: timeRemaining)
+    }
+
+    // 5s / 10s / 20s selector. Stays in the layout but is hidden while playing.
+    private var roundPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(roundOptions, id: \.self) { seconds in
+                let selected = roundLength == seconds
+
+                Button {
+                    roundLength = seconds
+                } label: {
+                    Text("\(seconds)s")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(selected ? .black : .white.opacity(0.6))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.white)
+                                    .shadow(color: Theme.neonGreen.opacity(0.8), radius: 8)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Theme.panel))
+        .overlay(Capsule().stroke(Theme.neonGreen.opacity(0.4), lineWidth: 1))
+        .frame(maxWidth: 280)
+        .opacity(phase == .idle ? 1 : 0)
+        .disabled(phase != .idle)
+        .animation(.easeInOut(duration: 0.2), value: roundLength)
+    }
+
+    // The big TAP button inside decorative rings
+    private var tapArea: some View {
+        ZStack {
+            ZStack {
+                Circle()
+                    .stroke(tapColor.opacity(0.35), lineWidth: 2)
+                    .frame(width: buttonSize + 38, height: buttonSize + 38)
+
+                Circle()
+                    .stroke(tapColor.opacity(0.45),
+                            style: StrokeStyle(lineWidth: 5, dash: [2, 9]))
+                    .frame(width: buttonSize + 22, height: buttonSize + 22)
+
+                Button(action: handleTap) {
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [tapColor.opacity(0.95), tapColor.opacity(0.45)],
+                                                 center: .center,
+                                                 startRadius: 4,
+                                                 endRadius: buttonSize / 2))
+
+                        Circle()
+                            .stroke(Color.white.opacity(0.45), lineWidth: 3)
+                            .padding(6)
+
+                        Text("TAP")
+                            .font(.system(size: buttonSize * 0.26, weight: .heavy))
+                            .foregroundStyle(LinearGradient(colors: [.white, Color(white: 0.78)],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                    }
+                    .frame(width: buttonSize, height: buttonSize)
+                    .shadow(color: tapColor.opacity(0.8), radius: 20)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .offset(x: buttonOffset.width, y: buttonOffset.height)
+            .animation(.easeOut(duration: 0.1), value: buttonSize)
+            .animation(.easeInOut(duration: 0.15), value: isTrap)
+            .animation(.easeInOut(duration: 0.3), value: buttonOffset)
+        }
+        .frame(height: initialButtonSize + maxOffsetY * 2)
+    }
+
+    // MARK: - Game over screen
     private var gameOverView: some View {
-        VStack(spacing: 30) {
+        VStack(spacing: 22) {
             Spacer()
 
-            Text("Game Over")
-                .font(.largeTitle)
-                .fontWeight(.bold)
+            VStack(spacing: 12) {
+                Text("GAME OVER")
+                    .font(.system(size: 32, weight: .heavy))
+                    .foregroundColor(Theme.neonRed)
+                    .shadow(color: Theme.neonRed.opacity(0.8), radius: 10)
 
-            Text("Score: \(score)")
-                .font(.system(size: 50, weight: .heavy))
+                Text("\(score)")
+                    .font(.system(size: 84, weight: .heavy, design: .rounded))
+                    .foregroundColor(Theme.neonGreen)
+                    .shadow(color: Theme.neonGreen.opacity(0.8), radius: 12)
 
-            Text("Best: \(highScore)")
-                .font(.title2)
-                .foregroundColor(.secondary)
+                Text("FINAL SCORE")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(2)
+                    .foregroundColor(.white.opacity(0.6))
+
+                NeonTag(text: "Best: \(highScore)", color: Theme.gold, icon: "trophy.fill")
+            }
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+            .neonPanel(Theme.neonGreen)
 
             Button(action: playAgain) {
-                Text("Play Again")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 16)
-                    .background(Color.green)
-                    .clipShape(Capsule())
+                NeonButtonLabel(title: "Play Again", color: Theme.neonGreen)
             }
+            .buttonStyle(PressableStyle())
 
             Spacer()
         }
     }
 
-    // Game logic
+    // MARK: - Game logic
     private func handleTap() {
         if phase == .idle {
             startGame()
         }
         if phase == .playing {
-            // haptic buzz on every tap
+            // Haptic buzz on every tap
             haptic.impactOccurred()
 
             if isTrap {
-                //tapping during a trap costs a point and breaks the combo
+                // Tapping during a trap costs a point and breaks the combo
                 changeScore(by: -1)
                 combo = 1
                 lastTapTime = nil
             } else {
-                // fast consecutive taps build a multiplier
+                // Fast consecutive taps build a multiplier
                 let now = Date()
                 if let last = lastTapTime, now.timeIntervalSince(last) < comboWindow {
                     combo = min(combo + 1, maxCombo)
@@ -234,13 +363,13 @@ struct ContentView: View {
 
                 changeScore(by: combo)
 
-                // shrink the button on every tap
+                // Shrink the button on every tap
                 buttonSize = max(minButtonSize, buttonSize - shrinkStep)
             }
         }
     }
 
-    // change the score with an animated bounce
+    // Change the score with an animated bounce
     private func changeScore(by points: Int) {
         withAnimation(.spring(response: 0.2, dampingFraction: 0.5)) {
             score = max(0, score + points)
@@ -253,7 +382,7 @@ struct ContentView: View {
         }
     }
 
-    // show the bonus at a random spot for 1-2 seconds
+    // Show the bonus at a random spot for 1-2 seconds
     private func maybeTriggerBonus() {
         guard !showBonus, Double.random(in: 0...1) < bonusChance else { return }
 
@@ -281,7 +410,7 @@ struct ContentView: View {
         withAnimation { showBonus = false }
     }
 
-    // jump the button to a random position
+    // Jump the button to a random position
     private func moveTarget() {
         buttonOffset = CGSize(
             width: CGFloat.random(in: -maxOffsetX...maxOffsetX),
@@ -289,7 +418,7 @@ struct ContentView: View {
         )
     }
 
-    // drop the combo if the player stopped tapping quickly
+    // Drop the combo if the player stopped tapping quickly
     private func resetComboIfStale() {
         guard let last = lastTapTime else {
             combo = 1
@@ -300,7 +429,7 @@ struct ContentView: View {
         }
     }
 
-    // occasionally turn the button red for a moment
+    // Occasionally turn the button red for a moment
     private func maybeTriggerTrap() {
         guard !isTrap, Double.random(in: 0...1) < trapChance else { return }
         isTrap = true
@@ -312,6 +441,7 @@ struct ContentView: View {
     private func startGame() {
         phase = .playing
         haptic.prepare()
+        // Fresh timer so the first full second starts from the first tap
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     }
 
@@ -330,7 +460,7 @@ struct ContentView: View {
 
     private func playAgain() {
         score = 0
-        timeRemaining = roundLength
+        timeRemaining = roundLength   // keep the round length the player chose
         buttonSize = initialButtonSize
         isTrap = false
         combo = 1
@@ -343,5 +473,7 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    NavigationStack {
+        ContentView()
+    }
 }

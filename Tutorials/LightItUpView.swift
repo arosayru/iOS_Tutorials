@@ -6,7 +6,7 @@ struct LightItUpView: View {
     private let maxLives = 3
 
     // MARK: - State
-    // GamePhase (idle, playing, over) is reused from ContentView.swift
+    // GamePhase (idle, playing, over) is declared in ContentView.swift
     @State private var phase: GamePhase = .idle
     @State private var level: Level = .one
     @State private var cards: [Card] = (0..<Level.one.gridCount).map { Card(id: $0) }
@@ -26,7 +26,7 @@ struct LightItUpView: View {
 
     // Saved on the device, separate from Tap Frenzy's "highScore"
     @AppStorage("highScoreLightItUp") private var highScore = 0
-    // Stretch goal: round length chosen in Settings (30 / 60 / 90 seconds)
+    // Round length chosen in Settings (30 / 60 / 90 seconds)
     @AppStorage("lightItUpRoundLength") private var roundLengthSetting = 60
 
     private var roundLength: Double {
@@ -43,27 +43,12 @@ struct LightItUpView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Light It Up")
-                .font(.largeTitle)
-                .fontWeight(.bold)
+        VStack(spacing: 16) {
+            NeonTitle(text: "LIGHT IT UP", colors: [.white, Theme.neonCyan], size: 36)
+                .frame(height: 52)
+                .padding(.horizontal, 56)
 
-            // Score / level / lives / time
-            HStack {
-                statView(title: "SCORE", value: "\(score)")
-                Spacer()
-                statView(title: "LEVEL", value: "\(level.rawValue)", color: level.glowColor)
-                Spacer()
-                livesView
-                Spacer()
-                statView(title: "TIME", value: "\(timeLeft)s")
-            }
-            .padding(.horizontal, 24)
-
-            ProgressView(value: min(elapsed, roundLength), total: roundLength)
-                .tint(level.glowColor)
-                .animation(.easeInOut(duration: 0.3), value: level)
-                .padding(.horizontal, 24)
+            statsBar
 
             Spacer()
 
@@ -75,18 +60,19 @@ struct LightItUpView: View {
 
             Spacer()
         }
-        .padding(.top)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // "Level N!" flash in the middle of the screen
         .overlay {
             if let banner = levelUpBanner {
-                Text("Level \(banner.rawValue)!")
-                    .font(.system(size: 52, weight: .heavy))
+                Text("LEVEL \(banner.rawValue)!")
+                    .font(.system(size: 46, weight: .heavy))
                     .foregroundColor(banner.glowColor)
+                    .shadow(color: banner.glowColor.opacity(0.8), radius: 12)
                     .padding(.horizontal, 36)
                     .padding(.vertical, 18)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
-                    .shadow(color: banner.glowColor.opacity(0.5), radius: 16)
+                    .neonPanel(banner.glowColor, fill: 0.3)
                     .transition(.scale.combined(with: .opacity))
                     .allowsHitTesting(false)   // taps pass through to the cards
             }
@@ -94,41 +80,111 @@ struct LightItUpView: View {
         .onReceive(timer) { _ in
             tick()
         }
+        .neonScreen(accent: Theme.neonCyan)
     }
 
-    // MARK: - Subviews
-    private func statView(title: String, value: String, color: Color = .primary) -> some View {
-        VStack(spacing: 2) {
+    // MARK: - Stats bar (score / level / lives / time + progress)
+    private var statsBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                statCell(title: "SCORE", value: "\(score)", footer: "POINTS",
+                         icon: "star.fill", color: .white, footerColor: Theme.gold)
+
+                statDivider
+
+                statCell(title: "LEVEL", value: "\(level.rawValue)", footer: "BADGE",
+                         icon: "hexagon.fill", color: level.glowColor, footerColor: level.glowColor)
+
+                statDivider
+
+                livesCell
+
+                statDivider
+
+                statCell(title: "TIME", value: "\(timeLeft)s", footer: "TIME",
+                         icon: "timer", color: .white, footerColor: Theme.neonCyan)
+            }
+
+            progressBar
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .neonPanel(level.glowColor, cut: 14, fill: 0.10)
+        .animation(.easeInOut(duration: 0.3), value: level)
+    }
+
+    private func statCell(title: String, value: String, footer: String,
+                          icon: String, color: Color, footerColor: Color) -> some View {
+        VStack(spacing: 3) {
             Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white.opacity(0.7))
+
             Text(value)
-                .font(.title2)
-                .fontWeight(.bold)
+                .font(.system(size: 26, weight: .heavy))
                 .foregroundColor(color)
                 .contentTransition(.numericText())
+
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .bold))
+                Text(footer)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundColor(footerColor)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // Lives shown as hearts (filled = alive, outline = lost)
-    private var livesView: some View {
-        VStack(spacing: 2) {
+    private var livesCell: some View {
+        VStack(spacing: 3) {
             Text("LIVES")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white.opacity(0.7))
+
             HStack(spacing: 3) {
                 ForEach(0..<maxLives, id: \.self) { i in
                     Image(systemName: i < lives ? "heart.fill" : "heart")
-                        .foregroundColor(.red)
+                        .foregroundColor(Theme.neonRed)
+                        .shadow(color: Theme.neonRed.opacity(i < lives ? 0.8 : 0), radius: 4)
                 }
             }
-            .font(.title3)
+            .font(.system(size: 18))
+            .frame(height: 32)
             .animation(.easeInOut(duration: 0.2), value: lives)
+
+            Text("\(lives) LEFT")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(Theme.neonRed)
         }
+        .frame(maxWidth: .infinity)
     }
 
+    private var statDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.15))
+            .frame(width: 1, height: 52)
+    }
+
+    private var progressBar: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.10))
+
+                Capsule()
+                    .fill(LinearGradient(colors: [level.glowColor, level.glowColor.opacity(0.6)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: geo.size.width * CGFloat(min(elapsed, roundLength) / roundLength))
+                    .shadow(color: level.glowColor.opacity(0.7), radius: 5)
+            }
+        }
+        .frame(height: 6)
+    }
+
+    // MARK: - Grid
     private var gridView: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(cards) { card in
                     cardView(for: card)
@@ -137,65 +193,95 @@ struct LightItUpView: View {
                         }
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, 8)
 
             // Always in the layout so the grid doesn't jump when it disappears
-            Text("Tap any card to start · a miss or wrong tap costs a life")
+            Label("Tap any card to start · a miss or wrong tap costs a life",
+                  systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
-                .foregroundColor(.secondary)
+                .foregroundColor(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
                 .opacity(phase == .idle ? 1 : 0)
         }
     }
 
+    // MARK: - Game over screen
     private var gameOverView: some View {
-        VStack(spacing: 24) {
-            Text(endedEarly ? "Out of lives!" : "Time's up!")
-                .font(.largeTitle)
-                .fontWeight(.bold)
+        VStack(spacing: 20) {
+            VStack(spacing: 12) {
+                Text(endedEarly ? "OUT OF LIVES!" : "TIME'S UP!")
+                    .font(.system(size: 30, weight: .heavy))
+                    .foregroundColor(endedEarly ? Theme.neonRed : Theme.neonCyan)
+                    .shadow(color: (endedEarly ? Theme.neonRed : Theme.neonCyan).opacity(0.8), radius: 10)
 
-            Text("Score: \(score)")
-                .font(.system(size: 50, weight: .heavy))
+                Text("\(score)")
+                    .font(.system(size: 76, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .shadow(color: Theme.neonCyan.opacity(0.6), radius: 10)
 
-            Text(isNewBest ? "New best!" : "Best: \(highScore)")
-                .font(.title2)
-                .fontWeight(.semibold)
-                .foregroundColor(isNewBest ? .orange : .secondary)
+                Text("FINAL SCORE")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(2)
+                    .foregroundColor(.white.opacity(0.6))
+
+                if isNewBest {
+                    NeonTag(text: "New best!", color: Theme.gold, icon: "star.fill")
+                } else {
+                    NeonTag(text: "Best: \(highScore)", color: Theme.gold, icon: "trophy.fill")
+                }
+            }
+            .padding(.vertical, 26)
+            .frame(maxWidth: .infinity)
+            .neonPanel(Theme.neonCyan)
 
             Button(action: playAgain) {
-                Text("Play Again")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 16)
-                    .background(Color.blue)
-                    .clipShape(Capsule())
+                NeonButtonLabel(title: "Play Again", color: Theme.neonBlue)
             }
+            .buttonStyle(PressableStyle())
         }
+        .padding(.horizontal, 8)
     }
 
     // MARK: - Card appearance
-    private func cardView(for card: Card) -> some View {
-        RoundedRectangle(cornerRadius: 16)
-            .fill(fillColor(for: card))
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: 110, maxHeight: 110)
-            .shadow(color: card.isLit ? level.glowColor.opacity(0.6) : .clear, radius: 12)
-            .scaleEffect(card.isLit ? 1.08 : 1.0)
-            .animation(.easeInOut(duration: 0.2), value: card.isLit)
-            .animation(.easeInOut(duration: 0.15), value: card.feedback)
+    private func cardColor(for card: Card) -> Color {
+        switch card.feedback {
+        case .correct: return Theme.neonGreen
+        case .wrong:   return Theme.neonRed
+        case .neutral: return level.glowColor
+        }
     }
 
-    // Feedback flash wins over the normal lit/off colours.
-    // Lit cards use the current level's glow colour.
-    private func fillColor(for card: Card) -> Color {
-        switch card.feedback {
-        case .correct: return .green
-        case .wrong:   return .red
-        case .neutral: return card.isLit ? level.glowColor : Color.gray.opacity(0.25)
+    private func cardView(for card: Card) -> some View {
+        let color = cardColor(for: card)
+        let active = card.isLit || card.feedback != .neutral
+
+        return ZStack {
+            ChamferedRectangle(cut: 14)
+                .fill(active
+                      ? LinearGradient(colors: [color.opacity(0.85), color.opacity(0.35)],
+                                       startPoint: .top, endPoint: .bottom)
+                      : LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)],
+                                       startPoint: .top, endPoint: .bottom))
+
+            ChamferedRectangle(cut: 14)
+                .stroke(active ? color : Color.white.opacity(0.18),
+                        lineWidth: active ? 2 : 1.5)
+
+            if card.isLit && card.feedback == .neutral {
+                Text("LIT")
+                    .font(.system(size: 26, weight: .heavy))
+                    .tracking(2)
+                    .foregroundColor(.white)
+                    .shadow(color: color, radius: 6)
+            }
         }
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: 110, maxHeight: 110)
+        .shadow(color: active ? color.opacity(0.7) : .clear, radius: 14)
+        .scaleEffect(card.isLit ? 1.08 : 1.0)
+        .animation(.easeInOut(duration: 0.2), value: card.isLit)
+        .animation(.easeInOut(duration: 0.15), value: card.feedback)
     }
 
     // MARK: - Round clock
@@ -368,5 +454,7 @@ struct LightItUpView: View {
 }
 
 #Preview {
-    LightItUpView()
+    NavigationStack {
+        LightItUpView()
+    }
 }

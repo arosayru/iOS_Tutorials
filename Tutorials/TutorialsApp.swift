@@ -1,10 +1,26 @@
 import SwiftUI
 
 @main
-struct TapFrenzyApp: App {
+struct TutorialsApp: App {
+    // True while the launch screen is showing
+    @State private var isLaunching = true
+
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            ZStack {
+                HomeView()
+
+                if isLaunching {
+                    LaunchView {
+                        withAnimation(.easeInOut(duration: 0.5)) {
+                            isLaunching = false
+                        }
+                    }
+                    .transition(.opacity)
+                    .zIndex(1)
+                }
+            }
+            .preferredColorScheme(.dark)
         }
     }
 }
