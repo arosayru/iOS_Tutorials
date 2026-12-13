@@ -18,9 +18,14 @@ struct ContentView: View {
     private let maxOffsetY: CGFloat = 50
     private let bonusChance = 0.3
     private let bonusPoints = 5
+    private let roundOptions = [5, 10, 20]
+
+    // haptic feedback generator
+    private let haptic = UIImpactFeedbackGenerator(style: .medium)
 
     // State
     @State private var score = 0
+    @State private var roundLength = 10
     @State private var timeRemaining = 10
     @State private var phase: GamePhase = .idle
     @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -32,7 +37,21 @@ struct ContentView: View {
     @State private var showBonus = false
     @State private var bonusPosition = CGPoint(x: 0.5, y: 0.5)
     @State private var bonusToken = UUID()
+    @State private var scoreScale: CGFloat = 1.0
     @AppStorage("highScore") private var highScore = 0
+
+    // timer colour shift (green -> amber -> red),
+    // based on the fraction of the round left so it works for 5s, 10s and 20s
+    private var timerColor: Color {
+        let fraction = Double(timeRemaining) / Double(roundLength)
+        if fraction > 0.6 {
+            return .green
+        } else if fraction > 0.3 {
+            return Color(red: 1.0, green: 0.75, blue: 0.0) // amber
+        } else {
+            return .red
+        }
+    }
 
     var body: some View {
         VStack(spacing: 30) {
@@ -82,6 +101,12 @@ struct ContentView: View {
                 endGame()
             }
         }
+        // keep the timer in sync with the picker while idle
+        .onChange(of: roundLength) { _, newValue in
+            if phase == .idle {
+                timeRemaining = newValue
+            }
+        }
     }
 
     // Game screen (idle + playing)
@@ -95,8 +120,11 @@ struct ContentView: View {
                     .fontWeight(.bold)
                     .hidden()
 
+                // score bounces and its digits roll on each change
                 Text("\(score)")
                     .font(.system(size: 80, weight: .heavy))
+                    .contentTransition(.numericText())
+                    .scaleEffect(scoreScale)
 
                 Text("x\(combo)!")
                     .font(.title)
@@ -105,8 +133,24 @@ struct ContentView: View {
                     .opacity(combo > 1 ? 1 : 0)
             }
 
+            // timer text changes colour as time runs out
             Text(phase == .idle ? "Tap to start (avoid red!)" : "Time: \(timeRemaining)")
                 .font(.title2)
+                .fontWeight(.semibold)
+                .foregroundColor(phase == .idle ? .primary : timerColor)
+                .animation(.easeInOut(duration: 0.3), value: timeRemaining)
+
+            // round length picker (only usable before the game starts).
+            // Kept in the layout but hidden while playing so nothing jumps around.
+            Picker("Round length", selection: $roundLength) {
+                ForEach(roundOptions, id: \.self) { seconds in
+                    Text("\(seconds)s").tag(seconds)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 240)
+            .opacity(phase == .idle ? 1 : 0)
+            .disabled(phase != .idle)
 
             Spacer()
 
@@ -170,9 +214,12 @@ struct ContentView: View {
             startGame()
         }
         if phase == .playing {
+            // haptic buzz on every tap
+            haptic.impactOccurred()
+
             if isTrap {
-                // tapping during a trap costs a point and breaks the combo
-                score = max(0, score - 1)
+                //tapping during a trap costs a point and breaks the combo
+                changeScore(by: -1)
                 combo = 1
                 lastTapTime = nil
             } else {
@@ -185,10 +232,23 @@ struct ContentView: View {
                 }
                 lastTapTime = now
 
-                score += combo
+                changeScore(by: combo)
 
                 // shrink the button on every tap
                 buttonSize = max(minButtonSize, buttonSize - shrinkStep)
+            }
+        }
+    }
+
+    // change the score with an animated bounce
+    private func changeScore(by points: Int) {
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.5)) {
+            score = max(0, score + points)
+            scoreScale = 1.3
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.5)) {
+                scoreScale = 1.0
             }
         }
     }
@@ -216,7 +276,8 @@ struct ContentView: View {
 
     private func tapBonus() {
         guard phase == .playing else { return }
-        score += bonusPoints
+        haptic.impactOccurred()
+        changeScore(by: bonusPoints)
         withAnimation { showBonus = false }
     }
 
@@ -250,7 +311,7 @@ struct ContentView: View {
 
     private func startGame() {
         phase = .playing
-        // Fresh timer so the first full second starts from the first tap
+        haptic.prepare()
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     }
 
@@ -263,18 +324,20 @@ struct ContentView: View {
         lastTapTime = nil
         buttonOffset = .zero
         showBonus = false
+        scoreScale = 1.0
         phase = .over
     }
 
     private func playAgain() {
         score = 0
-        timeRemaining = 10
+        timeRemaining = roundLength
         buttonSize = initialButtonSize
         isTrap = false
         combo = 1
         lastTapTime = nil
         buttonOffset = .zero
         showBonus = false
+        scoreScale = 1.0
         phase = .idle
     }
 }
