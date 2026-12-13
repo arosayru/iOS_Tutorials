@@ -11,7 +11,7 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
+            VStack(spacing: 20) {
                 Spacer()
 
                 Text("Tap Games")
@@ -21,7 +21,7 @@ struct HomeView: View {
                     .font(.title3)
                     .foregroundColor(.secondary)
 
-                Spacer().frame(height: 20)
+                Spacer().frame(height: 10)
 
                 // Mode 1: Tutorial 1 game, unchanged
                 NavigationLink {
@@ -36,7 +36,7 @@ struct HomeView: View {
                     )
                 }
 
-                // Mode 2: new game
+                // Mode 2: Tutorial 2 game
                 NavigationLink {
                     LightItUpView()
                 } label: {
@@ -46,6 +46,19 @@ struct HomeView: View {
                         best: lightItUpBest,
                         icon: "square.grid.3x3.fill",
                         color: .blue
+                    )
+                }
+
+                // Mode 3: new trivia game (no best score yet)
+                NavigationLink {
+                    QuizRushView()
+                } label: {
+                    modeLabel(
+                        title: "Quiz Rush",
+                        subtitle: "10 trivia questions",
+                        best: nil,
+                        icon: "questionmark.circle.fill",
+                        color: .orange
                     )
                 }
 
@@ -69,8 +82,9 @@ struct HomeView: View {
         }
     }
 
-    // Reusable big button look for each mode
-    private func modeLabel(title: String, subtitle: String, best: Int, icon: String, color: Color) -> some View {
+    // Reusable big button look for each mode.
+    // `best` is optional: modes without a best score pass nil.
+    private func modeLabel(title: String, subtitle: String, best: Int?, icon: String, color: Color) -> some View {
         HStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 36))
@@ -83,10 +97,12 @@ struct HomeView: View {
                 Text(subtitle)
                     .font(.subheadline)
                     .opacity(0.85)
-                Text("Best: \(best)")
-                    .font(.footnote)
-                    .fontWeight(.semibold)
-                    .opacity(0.95)
+                if let best {
+                    Text("Best: \(best)")
+                        .font(.footnote)
+                        .fontWeight(.semibold)
+                        .opacity(0.95)
+                }
             }
 
             Spacer()
