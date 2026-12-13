@@ -57,6 +57,7 @@ struct QuizService {
             throw QuizServiceError.noQuestions
         }
 
-        return decoded.results
+        // Stretch goal: turn &quot; &#039; &amp; etc. into readable text
+        return decoded.results.map { $0.decodingEntities() }
     }
 }
