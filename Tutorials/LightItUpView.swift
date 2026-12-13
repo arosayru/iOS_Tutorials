@@ -1,5 +1,4 @@
 import SwiftUI
-public import Combine
 
 struct LightItUpView: View {
     // MARK: - Constants
@@ -13,11 +12,15 @@ struct LightItUpView: View {
     @State private var score = 0
     @State private var elapsed = 0.0
     @State private var nextSpawnTime = 0.6
+    @State private var isNewBest = false
     // Remembers which "lit" event is current for each card,
     // so an old lit-window timer can't affect a newer one
     @State private var litTokens: [Int: UUID] = [:]
     // Ticks 10 times per second to drive the round clock
     @State private var timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
+
+    // Saved on the device, separate from Tap Frenzy's "highScore"
+    @AppStorage("highScoreLightItUp") private var highScore = 0
 
     // Grid columns come from the current level
     private var columns: [GridItem] {
@@ -38,14 +41,17 @@ struct LightItUpView: View {
             HStack {
                 statView(title: "SCORE", value: "\(score)")
                 Spacer()
-                statView(title: "LEVEL", value: "\(level.rawValue)")
+                // Stretch goal: level number takes the level's colour
+                statView(title: "LEVEL", value: "\(level.rawValue)", color: level.glowColor)
                 Spacer()
                 statView(title: "TIME", value: "\(timeLeft)s")
             }
             .padding(.horizontal, 24)
 
+            // Stretch goal: progress bar takes the level's colour
             ProgressView(value: min(elapsed, roundLength), total: roundLength)
-                .tint(.blue)
+                .tint(level.glowColor)
+                .animation(.easeInOut(duration: 0.3), value: level)
                 .padding(.horizontal, 24)
 
             Spacer()
@@ -65,7 +71,7 @@ struct LightItUpView: View {
     }
 
     // MARK: - Subviews
-    private func statView(title: String, value: String) -> some View {
+    private func statView(title: String, value: String, color: Color = .primary) -> some View {
         VStack(spacing: 2) {
             Text(title)
                 .font(.caption)
@@ -73,6 +79,7 @@ struct LightItUpView: View {
             Text(value)
                 .font(.title2)
                 .fontWeight(.bold)
+                .foregroundColor(color)
                 .contentTransition(.numericText())
         }
     }
@@ -106,6 +113,11 @@ struct LightItUpView: View {
             Text("Score: \(score)")
                 .font(.system(size: 50, weight: .heavy))
 
+            Text(isNewBest ? "New best!" : "Best: \(highScore)")
+                .font(.title2)
+                .fontWeight(.semibold)
+                .foregroundColor(isNewBest ? .orange : .secondary)
+
             Button(action: playAgain) {
                 Text("Play Again")
                     .font(.title2)
@@ -125,18 +137,19 @@ struct LightItUpView: View {
             .fill(fillColor(for: card))
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: 110, maxHeight: 110)
-            .shadow(color: card.isLit ? Color.blue.opacity(0.6) : .clear, radius: 12)
+            .shadow(color: card.isLit ? level.glowColor.opacity(0.6) : .clear, radius: 12)
             .scaleEffect(card.isLit ? 1.08 : 1.0)
             .animation(.easeInOut(duration: 0.2), value: card.isLit)
             .animation(.easeInOut(duration: 0.15), value: card.feedback)
     }
 
-    // Feedback flash wins over the normal lit/off colours
+    // Feedback flash wins over the normal lit/off colours.
+    // Lit cards use the current level's glow colour.
     private func fillColor(for card: Card) -> Color {
         switch card.feedback {
         case .correct: return .green
         case .wrong:   return .red
-        case .neutral: return card.isLit ? .blue : Color.gray.opacity(0.25)
+        case .neutral: return card.isLit ? level.glowColor : Color.gray.opacity(0.25)
         }
     }
 
@@ -250,6 +263,7 @@ struct LightItUpView: View {
         elapsed = 0
         nextSpawnTime = 0.6
         level = .one
+        isNewBest = false
         rebuildCards()
         phase = .playing
     }
@@ -257,6 +271,13 @@ struct LightItUpView: View {
     private func endRound() {
         for i in cards.indices { cards[i].isLit = false }
         litTokens = [:]
+
+        // Save the high score if this round beat it
+        if score > highScore {
+            highScore = score
+            isNewBest = true
+        }
+
         phase = .over
     }
 
@@ -265,6 +286,7 @@ struct LightItUpView: View {
         elapsed = 0
         nextSpawnTime = 0.6
         level = .one
+        isNewBest = false
         rebuildCards()
         phase = .idle
     }

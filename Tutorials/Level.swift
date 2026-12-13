@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // Difficulty levels for a 60-second round.
 // Each level decides how many cards there are and how long a card stays lit.
@@ -50,6 +50,17 @@ enum Level: Int, CaseIterable {
         switch self {
         case .four: return 2
         default:    return 1
+        }
+    }
+
+    // Stretch goal: glow colour for each level
+    // (green and red are avoided because they mean correct / wrong)
+    var glowColor: Color {
+        switch self {
+        case .one:   return .blue
+        case .two:   return .purple
+        case .three: return .orange
+        case .four:  return .pink
         }
     }
 
