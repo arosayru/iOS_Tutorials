@@ -1,61 +1,41 @@
-//
-//  ContentView.swift
-//  Tutorials
-//
-//  Created by Computing252P_G1_100 on 2026-12-13.
-//
-
 import SwiftUI
-import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query private var items: [Item]
-
     var body: some View {
-        NavigationSplitView {
-            List {
-                ForEach(items) { item in
-                    NavigationLink {
-                        Text("Item at \(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))")
-                    } label: {
-                        Text(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))
-                    }
-                }
-                .onDelete(perform: deleteItems)
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
-                }
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Item", systemImage: "plus")
-                    }
-                }
-            }
-        } detail: {
-            Text("Select an item")
-        }
-    }
+        VStack(spacing: 30) {
+            Text("Tap Frenzy")
+                .font(.title)
+                .fontWeight(.bold)
 
-    private func addItem() {
-        withAnimation {
-            let newItem = Item(timestamp: Date())
-            modelContext.insert(newItem)
-        }
-    }
+            // Score label
+            Text("0")
+                .font(.system(size: 80, weight: .heavy))
 
-    private func deleteItems(offsets: IndexSet) {
-        withAnimation {
-            for index in offsets {
-                modelContext.delete(items[index])
+            // Timer label
+            Text("Time: 10")
+                .font(.title2)
+
+            Spacer()
+
+            // Big circular TAP button
+            Button(action: {
+                // Tap logic comes in Step 3
+            }) {
+                Text("TAP")
+                    .font(.title)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .frame(width: 200, height: 200)
+                    .background(Color.green)
+                    .clipShape(Circle())
             }
+
+            Spacer()
         }
+        .padding()
     }
 }
 
 #Preview {
     ContentView()
-        .modelContainer(for: Item.self, inMemory: true)
 }
