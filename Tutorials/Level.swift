@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Difficulty levels for a 60-second round.
+// Difficulty levels for a round.
 // Each level decides how many cards there are and how long a card stays lit.
 enum Level: Int, CaseIterable {
     case one = 1, two, three, four
@@ -53,7 +53,7 @@ enum Level: Int, CaseIterable {
         }
     }
 
-    // Stretch goal: glow colour for each level
+    // Glow colour for each level
     // (green and red are avoided because they mean correct / wrong)
     var glowColor: Color {
         switch self {
@@ -64,13 +64,15 @@ enum Level: Int, CaseIterable {
         }
     }
 
-    // Which level applies at a given time in the round
-    static func level(forElapsed seconds: Double) -> Level {
-        switch seconds {
-        case ..<15: return .one
-        case ..<30: return .two
-        case ..<45: return .three
-        default:    return .four
+    // Stretch goal: the level now depends on how far through the round we are,
+    // so it works for 30s, 60s and 90s rounds (25% / 50% / 75%)
+    static func level(forElapsed seconds: Double, roundLength: Double) -> Level {
+        let progress = seconds / roundLength
+        switch progress {
+        case ..<0.25: return .one
+        case ..<0.50: return .two
+        case ..<0.75: return .three
+        default:      return .four
         }
     }
 }

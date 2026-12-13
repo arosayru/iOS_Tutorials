@@ -1,6 +1,14 @@
 import SwiftUI
 
 struct HomeView: View {
+    // Each mode saves its own best score
+    @AppStorage("highScore") private var tapFrenzyBest = 0
+    @AppStorage("highScoreLightItUp") private var lightItUpBest = 0
+    // Round length chosen in Settings
+    @AppStorage("lightItUpRoundLength") private var roundLength = 60
+
+    @State private var showSettings = false
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
@@ -22,6 +30,7 @@ struct HomeView: View {
                     modeLabel(
                         title: "Tap Frenzy",
                         subtitle: "Tap as fast as you can",
+                        best: tapFrenzyBest,
                         icon: "hand.tap.fill",
                         color: .green
                     )
@@ -33,7 +42,8 @@ struct HomeView: View {
                 } label: {
                     modeLabel(
                         title: "Light It Up",
-                        subtitle: "Tap the lit card",
+                        subtitle: "Tap the lit card · \(roundLength)s round",
+                        best: lightItUpBest,
                         icon: "square.grid.3x3.fill",
                         color: .blue
                     )
@@ -42,11 +52,25 @@ struct HomeView: View {
                 Spacer()
             }
             .padding(24)
+            // Settings button (top right)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                    }
+                }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                    .presentationDetents([.medium])
+            }
         }
     }
 
     // Reusable big button look for each mode
-    private func modeLabel(title: String, subtitle: String, icon: String, color: Color) -> some View {
+    private func modeLabel(title: String, subtitle: String, best: Int, icon: String, color: Color) -> some View {
         HStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 36))
@@ -59,6 +83,10 @@ struct HomeView: View {
                 Text(subtitle)
                     .font(.subheadline)
                     .opacity(0.85)
+                Text("Best: \(best)")
+                    .font(.footnote)
+                    .fontWeight(.semibold)
+                    .opacity(0.95)
             }
 
             Spacer()

@@ -3,7 +3,6 @@ public import Combine
 
 struct LightItUpView: View {
     // MARK: - Constants
-    private let roundLength = 60.0   // seconds per round
     private let maxLives = 3
 
     // MARK: - State
@@ -17,7 +16,7 @@ struct LightItUpView: View {
     @State private var elapsed = 0.0
     @State private var nextSpawnTime = 0.6
     @State private var isNewBest = false
-    // Stretch goal: the level shown in the "Level N!" flash (nil = hidden)
+    // The level shown in the "Level N!" flash (nil = hidden)
     @State private var levelUpBanner: Level?
     // Remembers which "lit" event is current for each card,
     // so an old lit-window timer can't affect a newer one
@@ -27,6 +26,12 @@ struct LightItUpView: View {
 
     // Saved on the device, separate from Tap Frenzy's "highScore"
     @AppStorage("highScoreLightItUp") private var highScore = 0
+    // Stretch goal: round length chosen in Settings (30 / 60 / 90 seconds)
+    @AppStorage("lightItUpRoundLength") private var roundLengthSetting = 60
+
+    private var roundLength: Double {
+        Double(roundLengthSetting)
+    }
 
     // Grid columns come from the current level
     private var columns: [GridItem] {
@@ -71,7 +76,7 @@ struct LightItUpView: View {
             Spacer()
         }
         .padding(.top)
-        // Stretch goal: "Level N!" flash in the middle of the screen
+        // "Level N!" flash in the middle of the screen
         .overlay {
             if let banner = levelUpBanner {
                 Text("Level \(banner.rawValue)!")
@@ -213,9 +218,9 @@ struct LightItUpView: View {
         }
     }
 
-    // Switch level when the round time crosses a boundary (15s, 30s, 45s)
+    // Switch level when the round crosses 25%, 50% or 75%
     private func updateLevelIfNeeded() {
-        let newLevel = Level.level(forElapsed: elapsed)
+        let newLevel = Level.level(forElapsed: elapsed, roundLength: roundLength)
         guard newLevel != level else { return }
 
         withAnimation(.easeInOut(duration: 0.3)) {
@@ -226,7 +231,7 @@ struct LightItUpView: View {
         showLevelUpFlash(for: newLevel)
     }
 
-    // Stretch goal: show "Level N!" briefly, then hide it again
+    // Show "Level N!" briefly, then hide it again
     private func showLevelUpFlash(for newLevel: Level) {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
             levelUpBanner = newLevel
