@@ -1,7 +1,11 @@
 import SwiftUI
+public import Combine
 
 struct ContentView: View {
     @State private var score = 0
+    @State private var timeRemaining = 10
+
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 30) {
@@ -14,14 +18,16 @@ struct ContentView: View {
                 .font(.system(size: 80, weight: .heavy))
 
             // Timer label
-            Text("Time: 10")
+            Text("Time: \(timeRemaining)")
                 .font(.title2)
 
             Spacer()
 
             // Big circular TAP button
             Button(action: {
-                score += 1
+                if timeRemaining > 0 {
+                    score += 1
+                }
             }) {
                 Text("TAP")
                     .font(.title)
@@ -35,6 +41,11 @@ struct ContentView: View {
             Spacer()
         }
         .padding()
+        .onReceive(timer) { _ in
+            if timeRemaining > 0 {
+                timeRemaining -= 1
+            }
+        }
     }
 }
 
