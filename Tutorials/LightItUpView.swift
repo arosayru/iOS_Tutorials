@@ -1,8 +1,10 @@
 import SwiftUI
+public import Combine
 
 struct LightItUpView: View {
     // MARK: - Constants
     private let roundLength = 60.0   // seconds per round
+    private let maxLives = 3
 
     // MARK: - State
     // GamePhase (idle, playing, over) is reused from ContentView.swift
@@ -10,9 +12,13 @@ struct LightItUpView: View {
     @State private var level: Level = .one
     @State private var cards: [Card] = (0..<Level.one.gridCount).map { Card(id: $0) }
     @State private var score = 0
+    @State private var lives = 3
+    @State private var endedEarly = false   // true when the round ended by running out of lives
     @State private var elapsed = 0.0
     @State private var nextSpawnTime = 0.6
     @State private var isNewBest = false
+    // Stretch goal: the level shown in the "Level N!" flash (nil = hidden)
+    @State private var levelUpBanner: Level?
     // Remembers which "lit" event is current for each card,
     // so an old lit-window timer can't affect a newer one
     @State private var litTokens: [Int: UUID] = [:]
@@ -37,18 +43,18 @@ struct LightItUpView: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            // Score / level / time
+            // Score / level / lives / time
             HStack {
                 statView(title: "SCORE", value: "\(score)")
                 Spacer()
-                // Stretch goal: level number takes the level's colour
                 statView(title: "LEVEL", value: "\(level.rawValue)", color: level.glowColor)
+                Spacer()
+                livesView
                 Spacer()
                 statView(title: "TIME", value: "\(timeLeft)s")
             }
             .padding(.horizontal, 24)
 
-            // Stretch goal: progress bar takes the level's colour
             ProgressView(value: min(elapsed, roundLength), total: roundLength)
                 .tint(level.glowColor)
                 .animation(.easeInOut(duration: 0.3), value: level)
@@ -65,6 +71,21 @@ struct LightItUpView: View {
             Spacer()
         }
         .padding(.top)
+        // Stretch goal: "Level N!" flash in the middle of the screen
+        .overlay {
+            if let banner = levelUpBanner {
+                Text("Level \(banner.rawValue)!")
+                    .font(.system(size: 52, weight: .heavy))
+                    .foregroundColor(banner.glowColor)
+                    .padding(.horizontal, 36)
+                    .padding(.vertical, 18)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 24))
+                    .shadow(color: banner.glowColor.opacity(0.5), radius: 16)
+                    .transition(.scale.combined(with: .opacity))
+                    .allowsHitTesting(false)   // taps pass through to the cards
+            }
+        }
         .onReceive(timer) { _ in
             tick()
         }
@@ -84,6 +105,23 @@ struct LightItUpView: View {
         }
     }
 
+    // Lives shown as hearts (filled = alive, outline = lost)
+    private var livesView: some View {
+        VStack(spacing: 2) {
+            Text("LIVES")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            HStack(spacing: 3) {
+                ForEach(0..<maxLives, id: \.self) { i in
+                    Image(systemName: i < lives ? "heart.fill" : "heart")
+                        .foregroundColor(.red)
+                }
+            }
+            .font(.title3)
+            .animation(.easeInOut(duration: 0.2), value: lives)
+        }
+    }
+
     private var gridView: some View {
         VStack(spacing: 16) {
             LazyVGrid(columns: columns, spacing: 12) {
@@ -97,16 +135,18 @@ struct LightItUpView: View {
             .padding(.horizontal)
 
             // Always in the layout so the grid doesn't jump when it disappears
-            Text("Tap any card to start")
+            Text("Tap any card to start · a miss or wrong tap costs a life")
                 .font(.footnote)
                 .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
                 .opacity(phase == .idle ? 1 : 0)
         }
     }
 
     private var gameOverView: some View {
         VStack(spacing: 24) {
-            Text("Time's up!")
+            Text(endedEarly ? "Out of lives!" : "Time's up!")
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
@@ -161,7 +201,7 @@ struct LightItUpView: View {
         elapsed += 0.1
 
         if elapsed >= roundLength {
-            endRound()
+            endRound(early: false)
             return
         }
 
@@ -181,6 +221,20 @@ struct LightItUpView: View {
         withAnimation(.easeInOut(duration: 0.3)) {
             level = newLevel
             rebuildCards()
+        }
+
+        showLevelUpFlash(for: newLevel)
+    }
+
+    // Stretch goal: show "Level N!" briefly, then hide it again
+    private func showLevelUpFlash(for newLevel: Level) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+            levelUpBanner = newLevel
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            withAnimation(.easeOut(duration: 0.3)) {
+                levelUpBanner = nil
+            }
         }
     }
 
@@ -213,14 +267,14 @@ struct LightItUpView: View {
 
                 cards[i].isLit = false
                 litTokens[cardID] = nil
-                applyPenalty()
                 flash(cardID, .wrong)
+                loseLife()
             }
         }
     }
 
     // The first tap starts the round (not scored).
-    // After that: lit card scores, dark card is a penalty.
+    // After that: lit card scores, dark card costs a life.
     private func handleTap(on card: Card) {
         if phase == .idle {
             startRound()
@@ -235,14 +289,22 @@ struct LightItUpView: View {
             withAnimation { score += 1 }
             flash(card.id, .correct)
         } else {
-            applyPenalty()
             flash(card.id, .wrong)
+            loseLife()
         }
     }
 
-    // Small penalty: lose 1 point, never below 0
-    private func applyPenalty() {
-        withAnimation { score = max(0, score - 1) }
+    // A wrong tap or a missed card costs one life.
+    // Running out of lives ends the round early. The score is never reduced.
+    private func loseLife() {
+        guard phase == .playing else { return }
+
+        let remaining = max(0, lives - 1)
+        withAnimation { lives = remaining }
+
+        if remaining == 0 {
+            endRound(early: true)
+        }
     }
 
     // Brief green/red flash on one card
@@ -260,17 +322,22 @@ struct LightItUpView: View {
     // MARK: - Round control
     private func startRound() {
         score = 0
+        lives = maxLives
+        endedEarly = false
         elapsed = 0
         nextSpawnTime = 0.6
         level = .one
         isNewBest = false
+        levelUpBanner = nil
         rebuildCards()
         phase = .playing
     }
 
-    private func endRound() {
+    private func endRound(early: Bool) {
         for i in cards.indices { cards[i].isLit = false }
         litTokens = [:]
+        endedEarly = early
+        levelUpBanner = nil
 
         // Save the high score if this round beat it
         if score > highScore {
@@ -283,10 +350,13 @@ struct LightItUpView: View {
 
     private func playAgain() {
         score = 0
+        lives = maxLives
+        endedEarly = false
         elapsed = 0
         nextSpawnTime = 0.6
         level = .one
         isNewBest = false
+        levelUpBanner = nil
         rebuildCards()
         phase = .idle
     }
