@@ -6,10 +6,17 @@ enum GamePhase {
 }
 
 struct ContentView: View {
+    // Constants
+    private let initialButtonSize: CGFloat = 200
+    private let minButtonSize: CGFloat = 80
+    private let shrinkStep: CGFloat = 8
+
+    // State
     @State private var score = 0
     @State private var timeRemaining = 10
     @State private var phase: GamePhase = .idle
     @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var buttonSize: CGFloat = 200
     @AppStorage("highScore") private var highScore = 0
 
     var body: some View {
@@ -37,7 +44,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Game screen (idle + playing)
+    // Game screen (idle + playing)
     private var gameView: some View {
         VStack(spacing: 30) {
             Text("\(score)")
@@ -48,21 +55,26 @@ struct ContentView: View {
 
             Spacer()
 
-            Button(action: handleTap) {
-                Text("TAP")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .frame(width: 200, height: 200)
-                    .background(Color.green)
-                    .clipShape(Circle())
+            // Fixed-height container so the layout doesn't jump as the button shrinks
+            ZStack {
+                Button(action: handleTap) {
+                    Text("TAP")
+                        .font(.title)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+                        .frame(width: buttonSize, height: buttonSize)
+                        .background(Color.green)
+                        .clipShape(Circle())
+                }
+                .animation(.easeOut(duration: 0.1), value: buttonSize)
             }
+            .frame(height: initialButtonSize)
 
             Spacer()
         }
     }
 
-    // MARK: - Game over screen
+    // Game over screen
     private var gameOverView: some View {
         VStack(spacing: 30) {
             Spacer()
@@ -93,13 +105,15 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Game logic
+    // Game logic
     private func handleTap() {
         if phase == .idle {
             startGame()
         }
         if phase == .playing {
             score += 1
+            // Challenge C4: shrink the button on every tap
+            buttonSize = max(minButtonSize, buttonSize - shrinkStep)
         }
     }
 
@@ -119,6 +133,7 @@ struct ContentView: View {
     private func playAgain() {
         score = 0
         timeRemaining = 10
+        buttonSize = initialButtonSize
         phase = .idle
     }
 }
